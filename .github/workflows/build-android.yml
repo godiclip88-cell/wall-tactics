@@ -1,0 +1,96 @@
+name: Build signed Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.gd'
+      - '**.tscn'
+      - '**.tres'
+      - '**.godot'
+      - 'assets/**'
+      - 'data/**'
+      - 'levels/**'
+      - 'export_presets.cfg'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Set up Godot 4.4.1 and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: true
+
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || (echo "Missing ANDROID_KEYSTORE_BASE64 secret" && exit 1)
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || (echo "Missing ANDROID_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$ANDROID_KEY_ALIAS" || (echo "Missing ANDROID_KEY_ALIAS secret" && exit 1)
+          mkdir -p "$HOME/.android"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/wall-tactics-release.jks"
+          python3 - <<'PY'
+          import os
+          p = "export_presets.cfg"
+          s = open(p, encoding="utf-8").read()
+          replacements = {
+              'keystore/release=""': 'keystore/release="' + os.path.expanduser("~/.android/wall-tactics-release.jks") + '"',
+              'keystore/release_user=""': 'keystore/release_user="' + os.environ["ANDROID_KEY_ALIAS"] + '"',
+              'keystore/release_password=""': 'keystore/release_password="' + os.environ["ANDROID_KEYSTORE_PASSWORD"] + '"',
+          }
+          for old, new in replacements.items():
+              if old not in s:
+                  raise SystemExit("Expected signing field not found: " + old)
+              s = s.replace(old, new, 1)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+      - name: Import project
+        run: godot --headless --editor --path . --quit
+
+      - name: Export signed APK
+        run: |
+          mkdir -p build_output
+          godot --headless --path . --export-release "Android APK" build_output/wall_tactics.apk
+          test -s build_output/wall_tactics.apk
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose build_output/wall_tactics.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WALL-TACTICS-signed-APK
+          path: build_output/wall_tactics.apk
+          if-no-files-found: error
+          retention-days: 30
