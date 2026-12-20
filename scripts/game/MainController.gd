@@ -1,3 +1,376 @@
+# MainController — composition root of the app.
+#
+# Owns screen routing (menu / game / settings / stats / how-to), the game
+# wiring (Board <-> GameManager <-> HUD <-> AI through signals only), the
+# pause + end-game overlays, confirm dialogs and toasts.
+extends Control
+
+const W := preload("res://scripts/ui/Widgets.gd")
+const TB := preload("res://scripts/ui/ThemeBuilder.gd")
+const Rules := preload("res://scripts/game/QuoridorRules.gd")
+
+@onready var board: BoardManager = $Board
+@onready var hud: UIManager = $HUD
+@onready var ai: AIController = $AIController
+
+# screens / overlays (built in _ready)
+var menu_screen: MainMenuScreen
+var modes_screen: ModesScreen
+var customize_screen: CustomizationScreen
+var settings_screen: SettingsScreen
+var stats_screen: StatsScreen
+var howto_screen: HowToPlayScreen
+var pause_overlay: PauseOverlay
+var end_overlay: EndGameOverlay
+var toast_view: W.Toast
+var confirm: W.ConfirmDialog
+var picker: OptionPickerDialog
+var training: TrainingController
+
+var wall_orientation := "H"
+var _last_turn_player := 0   # for the auto-reset-to-move rule on turn change
+var _selected_for_player := 0
+var _ai_gen := -1
+var _game_ui_ready := false
+
+
+func _ready() -> void:
+        # Shared theme for everything directly under this Control.
+        theme = TB.shared()
+
+        # Gradient backdrop above the flat Background color.
+        var backdrop := TB.Backdrop.new()
+        backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+        backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        add_child(backdrop)
+        move_child(backdrop, 1)
+
+        _build_screens()
+        _build_overlays()
+        _build_helpers()
+        _wire_game()
+        _show_screen("menu")
+        _refresh_hud()
+
+
+# ---------------------------------------------------------------- routing
+
+func _build_screens() -> void:
+        # Plain Controls under Main: the canvas_items stretch applies to the
+        # whole tree (CanvasLayer would live in unscaled window space).
+        menu_screen = MainMenuScreen.new()
+        menu_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        menu_screen.start_training.connect(_on_pick_training)
+        menu_screen.start_challenge.connect(_on_pick_challenge)
+        menu_screen.continue_game.connect(_on_continue_game)
+        menu_screen.open_modes.connect(func() -> void: _show_screen("modes"))
+        menu_screen.open_customize.connect(func() -> void: _show_screen("customize"))
+        menu_screen.open_stats.connect(func() -> void: _show_screen("stats"))
+        menu_screen.open_settings.connect(func() -> void: _show_screen("settings"))
+        menu_screen.open_howto.connect(func() -> void: _show_screen("howto"))
+        add_child(menu_screen)
+        move_child(menu_screen, get_child_count() - 1)
+
+        modes_screen = ModesScreen.new()
+        modes_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        modes_screen.back_requested.connect(func() -> void: _show_screen("menu"))
+        modes_screen.start_requested.connect(_on_modes_start)
+        add_child(modes_screen)
+
+        customize_screen = CustomizationScreen.new()
+        customize_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        customize_screen.back_requested.connect(func() -> void:
+                board.refresh_customization()
+                _show_screen("menu"))
+        add_child(customize_screen)
+
+        stats_screen = StatsScreen.new()
+        stats_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        stats_screen.back_requested.connect(func() -> void: _show_screen("menu"))
+        add_child(stats_screen)
+
+        settings_screen = SettingsScreen.new()
+        settings_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        settings_screen.back_requested.connect(func() -> void: _show_screen("menu"))
+        add_child(settings_screen)
+
+        howto_screen = HowToPlayScreen.new()
+        howto_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        howto_screen.back_requested.connect(func() -> void: _show_screen("menu"))
+        add_child(howto_screen)
+
+
+func _build_overlays() -> void:
+        pause_overlay = PauseOverlay.new()
+        pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+        pause_overlay.resumed.connect(_on_resume)
+        pause_overlay.restart_requested.connect(_confirm_restart)
+        pause_overlay.main_menu_requested.connect(_confirm_exit_to_menu)
+        add_child(pause_overlay)
+
+        end_overlay = EndGameOverlay.new()
+        end_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+        end_overlay.play_again_requested.connect(_on_play_again)
+        end_overlay.main_menu_requested.connect(_on_exit_to_menu)
+        add_child(end_overlay)
+
+        toast_view = W.Toast.new()
+        toast_view.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+        toast_view.offset_top = -170
+        toast_view.offset_bottom = -122
+        add_child(toast_view)
+
+        confirm = W.ConfirmDialog.new()
+        confirm.set_anchors_preset(Control.PRESET_FULL_RECT)
+        add_child(confirm)
+
+
+## Runtime helpers created in code: the option picker (difficulty / lesson /
+## challenge choosers) and the training controller + its banner.
+func _build_helpers() -> void:
+        picker = OptionPickerDialog.new()
+        picker.set_anchors_preset(Control.PRESET_FULL_RECT)
+        add_child(picker)
+
+        training = TrainingController.new()
+        add_child(training)
+        training.lesson_started.connect(_on_lesson_started)
+        training.lesson_completed.connect(_on_lesson_completed)
+        training.lesson_feedback.connect(func(text: String) -> void: toast(text))
+
+
+func _show_screen(screen_name: String) -> void:
+        var targets := {
+                "menu": menu_screen,
+                "modes": modes_screen,
+                "customize": customize_screen,
+                "settings": settings_screen,
+                "stats": stats_screen,
+                "howto": howto_screen,
+        }
+        for key in targets.keys():
+                var node: Control = targets[key]
+                node.visible = key == screen_name
+        var game_ui_visible := screen_name == "game"
+        board.visible = game_ui_visible
+        hud.visible = game_ui_visible
+        _game_ui_ready = game_ui_visible
+        if not game_ui_visible:
+                board.set_input_enabled(false)
+        if screen_name == "stats":
+                stats_screen.call_deferred("_build")   # fresh numbers
+        if screen_name == "menu":
+                menu_screen.call_deferred("_build")    # fresh level/record
+
+
+func toast(text: String) -> void:
+        if toast_view != null:
+                toast_view.show_message(text)
+
+
+# ------------------------------------------------------------ game entry
+
+## Game Modes screen — the v0.6.0 flow: mode, opponent and difficulty are ALL
+## decided on that page, and Start starts the REAL match immediately (no
+## second modal step, which was the on-device dead end of the old flow).
+## The options dictionary maps 1:1 into GameManager.start_match:
+##   board_mode / preplaced / wall_breaker / seed -> QuoridorRules.create_game
+##   opponent + difficulty -> match mode and the AI's real behavior.
+func _on_modes_start(options: Dictionary) -> void:
+        var opponent := str(options.get("opponent", "ai"))
+        var difficulty := str(options.get("difficulty", "medium"))
+        ai.enabled = true
+        ai.difficulty = difficulty
+        ai.think_time = float(GameManager.config.get("ai_think_time", 0.6))
+        ai.config = GameManager.ai_config()
+        if opponent == "local":
+                GameManager.start_match(PlayerManager.MODE_LOCAL, "medium", "classic", {}, options)
+        elif str(options.get("board_mode", "classic")) == "classic" \
+                        and not bool(options.get("preplaced", false)) \
+                        and not bool(options.get("wall_breaker", false)):
+                # Classic card + computer = the tournament-style classic match
+                # (standard rules, no undo — the old menu entry's behavior).
+                GameManager.start_match(PlayerManager.MODE_CLASSIC, difficulty, "classic", {}, options)
+        else:
+                GameManager.start_match(PlayerManager.MODE_AI, difficulty, "classic", {}, options)
+        _enter_game()
+
+
+func _on_pick_training() -> void:
+        var done: Array = []
+        var sm := get_node_or_null("/root/SaveManager")
+        if sm != null:
+                done = sm.stats.get("training_lessons", [])
+        var options := []
+        for id in TrainingLessons.ORDER:
+                var spec := TrainingLessons.lesson(id)
+                var opt := {
+                        "title": _loc(str(spec.get("title_key", id))),
+                        "subtitle": _loc(str(spec.get("hint_key", ""))),
+                }
+                if id in done:
+                        opt["badge"] = _loc("train_done_badge")
+                        opt["gold_badge"] = true
+                options.append(opt)
+        picker.open(_loc("train_pick_title"), options, _loc("cancel"), _loc("train_pick_note"))
+        var on_lesson := func(index: int) -> void:
+                var ids: Array = TrainingLessons.ORDER
+                if index >= 0 and index < ids.size():
+                        _start_training_lesson(str(ids[index]))
+        picker.picked.connect(on_lesson, CONNECT_ONE_SHOT)
+
+
+func _start_training_lesson(lesson_id: String) -> void:
+        if not training.start_lesson(lesson_id):
+                return
+        ai.enabled = true
+        GameManager.start_match(PlayerManager.MODE_TRAINING, "medium",
+                "training_%s" % lesson_id, training.current_layout())
+        _enter_game()
+
+
+func _on_pick_challenge() -> void:
+        var challenges: Array = GameManager.list_challenges()
+        if challenges.is_empty():
+                toast(_loc("err_INVALID_ACTION"))
+                return
+        var done: Array = []
+        var sm := get_node_or_null("/root/SaveManager")
+        if sm != null:
+                done = sm.stats.get("challenges_done", [])
+        var options := []
+        for ch in challenges:
+                var opt := {
+                        "title": str(ch.get("name", {}).get(L.locale, ch.get("name", {}).get("fa", ""))),
+                        "subtitle": str(ch.get("desc", {}).get(L.locale, ch.get("desc", {}).get("fa", ""))),
+                }
+                if str(ch.get("id", "")) in done:
+                        opt["badge"] = _loc("challenge_done_badge")
+                        opt["gold_badge"] = true
+                options.append(opt)
+        picker.open(_loc("challenge_pick_title"), options, _loc("cancel"), _loc("challenge_pick_note"))
+        var on_challenge := func(index: int) -> void:
+                if index >= 0 and index < challenges.size():
+                        _start_challenge(challenges[index])
+        picker.picked.connect(on_challenge, CONNECT_ONE_SHOT)
+
+
+func _start_challenge(meta: Dictionary) -> void:
+        var level_name := str(meta.get("id", "challenge_1"))
+        var difficulty := str(meta.get("ai_difficulty", "medium"))
+        ai.difficulty = difficulty
+        ai.think_time = float(GameManager.config.get("ai_think_time", 0.6))
+        ai.config = GameManager.ai_config()
+        GameManager.start_match(PlayerManager.MODE_CHALLENGE, difficulty, level_name)
+        _enter_game()
+
+
+func _on_continue_game() -> void:
+        if not GameManager.resume_saved():
+                toast(_loc("toast_undo_unavailable"))
+                return
+        ai.enabled = true
+        ai.difficulty = GameManager.difficulty
+        ai.think_time = float(GameManager.config.get("ai_think_time", 0.6))
+        ai.config = GameManager.ai_config()
+        _enter_game()
+
+
+func _enter_game() -> void:
+        _show_screen("game")
+        ai.reset_match()   # fresh strategy style + repetition memory per match
+        board.wall_mode = false
+        board.hammer_mode = false
+        board.set_hammer_targets([])
+        hud.set_action_mode(UIManager.MODE_MOVE, false)
+        wall_orientation = "H"
+        board.set_meta("wall_orientation", wall_orientation)
+        board.clear_preview()
+        board.set_input_enabled(true)
+        _selected_for_player = 0
+        _last_turn_player = TurnManager.current_player
+        end_overlay.visible = false
+        pause_overlay.close()
+        get_tree().paused = false
+        training.ensure_banner_parent(self)
+        if GameManager.match_mode == PlayerManager.MODE_TRAINING and training.active:
+                training.show_banner()
+                hud.set_training_lock(not training.allows_wall())
+                hud.show_message(training.hint_text())
+        else:
+                training.hide_banner()
+                hud.set_training_lock(false)
+        _refresh_hud()
+        _maybe_auto_select()
+        _maybe_trigger_ai(TurnManager.current_player)
+
+
+func _on_exit_to_menu() -> void:
+        get_tree().paused = false
+        GameManager.action_generation += 1   # drop any in-flight AI action
+        _show_screen("menu")
+
+
+func _on_play_again() -> void:
+        _restart_current()
+        _enter_game()
+
+
+## Restart the SAME kind of match (keeps mode / difficulty / level; in
+## training it replays the current lesson).
+func _restart_current() -> void:
+        if GameManager.match_mode == PlayerManager.MODE_TRAINING and not training.current_lesson_id().is_empty():
+                var lesson_id := training.current_lesson_id()
+                training.start_lesson(lesson_id)
+                GameManager.start_match(PlayerManager.MODE_TRAINING, "medium",
+                        "training_%s" % lesson_id, training.current_layout())
+                return
+        GameManager.start_match(GameManager.match_mode, GameManager.difficulty,
+                GameManager.current_level, {}, GameManager.match_options)
+
+
+# ---------------------------------------------------------------- wiring
+
+func _wire_game() -> void:
+        board.cell_tapped.connect(_on_cell_tapped)
+        board.wall_anchor_tapped.connect(_on_wall_anchor_tapped)
+        board.wall_preview_changed.connect(_on_wall_preview_changed)
+        board.hammer_target_tapped.connect(_on_hammer_target_tapped)
+
+        hud.action_mode_changed.connect(_on_action_mode_changed)
+        hud.restart_requested.connect(_confirm_restart)
+        hud.undo_requested.connect(_on_undo_requested)
+        hud.pause_requested.connect(_on_pause_requested)
+        hud.guide_toggled.connect(_on_guide_toggled)
+
+        GameManager.state_changed.connect(_on_state_changed)
+        GameManager.action_failed.connect(func(_code: String, msg: String) -> void: toast(msg))
+        GameManager.notice.connect(func(text: String) -> void: toast(text))
+        GameManager.match_finished.connect(_on_match_finished)
+
+        TurnManager.turn_changed.connect(_on_turn_changed)
+
+        ai.action_ready.connect(_on_ai_action_ready)
+
+
+# ------------------------------------------------------------- board input
+
+func _on_cell_tapped(cell: Vector2i) -> void:
+        if not _game_ui_ready or not GameManager.is_game_active():
+                return
+        var player := TurnManager.current_player
+        if not PlayerManager.is_human(player):
+                return
+
+        # Training policy: some lessons only train one skill.
+        if GameManager.match_mode == PlayerManager.MODE_TRAINING and training.active:
+                var action_type := "wall" if board.wall_mode else "move"
+                if action_type == "move" and not training.allows_move():
+                        toast(training.rejection_text("move"))
+                        return
+
+        var pawn: Vector2i = GameManager.get_pawn(player)
+        if cell == pawn:
                 _selected_for_player = player
                 board.set_selection(GameManager.get_legal_moves(player), cell)
                 hud.show_message(_loc("toast_pawn_selected"))
@@ -313,7 +686,7 @@ func _mode_label() -> String:
                 PlayerManager.MODE_CHALLENGE:
                         return "%s — %s" % [_loc("mode_challenge"), _challenge_name()]
         var mode_text := _loc("mode_ai")
-        var base := "%s — %s" % ode_text, _diff_label()]
+        var base := "%s — %s" % [mode_text, _diff_label()]
         # Board-layout suffix so the player always sees the active game mode.
         match GameManager.board_mode:
                 "corner":
