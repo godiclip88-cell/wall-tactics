@@ -1,0 +1,28 @@
+# Godot 4 generated/cache files
+.godot/
+*.translation
+
+# Exports / builds
+build/
+build_output/
+android/
+*.apk
+*.aab
+*.keystore
+
+# System/tool noise
+*.tmp
+.DS_Store
+
+# Signing material — NEVER commit (supply via env vars, see RELEASE.md)
+*.jks
+*.pem
+*.p12
+.env
+signing.properties
+secrets/
+
+# build output + secrets stay out of the repo
+android/
+build_output/
+.secrets/

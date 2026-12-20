@@ -1,0 +1,23 @@
+{
+  "id": "challenge_2",
+  "name": {"fa": "تنگه", "en": "The Strait"},
+  "desc": {
+    "fa": "دو دیوار بلند یک تنگه ساخته‌اند. آبی در تنگه است ولی زودتر از تو به خروجی می‌رسد؛ جلوتر از خروجی دیوار بگذار.",
+    "en": "Two long walls form a strait. Blue is inside it and reaches the exit before you — wall ahead of the exit."
+  },
+  "ai_difficulty": "medium",
+  "first_player": 1,
+  "pawns": {"1": [2, 7], "2": [4, 3]},
+  "walls": [
+    {"pos": [3, 0], "o": "V"},
+    {"pos": [3, 1], "o": "V"},
+    {"pos": [3, 2], "o": "V"},
+    {"pos": [3, 3], "o": "V"},
+    {"pos": [5, 0], "o": "V"},
+    {"pos": [5, 1], "o": "V"},
+    {"pos": [5, 2], "o": "V"},
+    {"pos": [5, 3], "o": "V"},
+    {"pos": [1, 4], "o": "H"}
+  ],
+  "walls_left": {"1": 5, "2": 3}
+}

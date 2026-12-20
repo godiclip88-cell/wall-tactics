@@ -1,0 +1,12 @@
+{
+  "board_size": 9,
+  "walls_per_player": 10,
+  "ai_think_time": 0.6,
+  "ai_max_depth": 3,
+  "ai_node_budget": 280,
+  "ai_root_wall_cap": 6,
+  "ai_moves_cap": 4,
+  "ai_easy_wall_chance": 0.08,
+  "ai_easy_mistake": 0.25,
+  "ai_medium_wall_sample": 20
+}

@@ -1,0 +1,16 @@
+{
+  "id": "challenge_1",
+  "name": {"fa": "بریدن راه", "en": "Cut the Path"},
+  "desc": {
+    "fa": "آبی فقط دو خانه تا پیروزی فاصله دارد. با دیوارهایت مسیرش را ببند و خودت اول برس.",
+    "en": "Blue is two cells from victory. Wall its route off and race home first."
+  },
+  "ai_difficulty": "easy",
+  "first_player": 1,
+  "pawns": {"1": [4, 8], "2": [4, 1]},
+  "walls": [
+    {"pos": [3, 4], "o": "H"},
+    {"pos": [6, 1], "o": "V"}
+  ],
+  "walls_left": {"1": 6, "2": 4}
+}
