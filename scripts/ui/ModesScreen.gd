@@ -1,20 +1,26 @@
-# ModesScreen — game mode selection before a match (v0.6.0 redesign).
+# ModesScreen — game mode selection before a match (v0.6.1 redesign).
 #
 # One page decides EVERYTHING (the directive's flow: menu -> Play -> mode ->
 # opponent -> difficulty -> Start), so there is no second modal step where a
 # match could silently die:
-#   1) five real mode cards — Classic / Corner / Center / Preplaced Walls /
-#      Wall Breaker, each with icon, description, difference-from-classic
-#      note and a clear selected state;
-#   2) opponent chips (vs computer / two players);
-#   3) difficulty chips Easy / Normal / Hard — only when fighting the
+#   1) three board-mode cards — Classic / Corner / Center (exactly one is
+#      selected), each with icon, description, difference-from-classic note
+#      and a clear selected state;
+#   2) two independent feature TICKS (on/off checkboxes) — Preplaced Walls
+#      and Wall Breaker. v0.6.1 directive: the three board modes stay a
+#      single choice and the ticks are NO LONGER separate modes — each tick
+#      that is turned on runs INSIDE the selected board mode (e.g. the
+#      Wall Breaker tick applies on a Corner or Center board too);
+#   3) opponent chips (vs computer / two players);
+#   4) difficulty chips Easy / Normal / Hard — only when fighting the
 #      computer (hidden for a two-player hot-seat match);
-#   4) the seed field (only for Preplaced Walls);
-#   5) a big Start button FIXED at the bottom of the page (outside the
+#   5) the seed field (visible whenever the Preplaced tick is on, any mode);
+#   6) a big Start button FIXED at the bottom of the page (outside the
 #      scroll area — always visible and tappable on a phone).
 # The emitted options drive the real engine: start_requested -> MainController
 # -> GameManager.start_match -> QuoridorRules.create_game, so the match really
-# runs with the chosen mode's rules.
+# runs with the chosen board mode + the enabled feature ticks (the engine
+# already supports every combination: board_mode, preplaced, hammer).
 class_name ModesScreen
 extends Control
 
@@ -25,30 +31,34 @@ const W := preload("res://scripts/ui/Widgets.gd")
 const TB := preload("res://scripts/ui/ThemeBuilder.gd")
 const Rules := preload("res://scripts/game/QuoridorRules.gd")
 
-# UI-level mode ids -> engine options. The five modes of the directive.
+# UI-level board modes -> engine options. The three board modes of the
+# directive (one of them must be selected; ticks combine on top of it).
 const MODE_SPECS := [
         {"id": "classic", "icon": W.Icon.GRID, "name": "gmode_classic",
-                "desc": "gmode_classic_desc", "diff": "gmode_classic_diff",
-                "board_mode": "classic", "preplaced": false, "breaker": false},
+                "desc": "gmode_classic_desc", "diff": "gmode_classic_diff"},
         {"id": "corner", "icon": W.Icon.STAR, "name": "gmode_corner",
-                "desc": "gmode_corner_desc", "diff": "gmode_corner_diff",
-                "board_mode": "corner", "preplaced": false, "breaker": false},
+                "desc": "gmode_corner_desc", "diff": "gmode_corner_diff"},
         {"id": "center", "icon": W.Icon.PAWN, "name": "gmode_center",
-                "desc": "gmode_center_desc", "diff": "gmode_center_diff",
-                "board_mode": "center", "preplaced": false, "breaker": false},
+                "desc": "gmode_center_desc", "diff": "gmode_center_diff"},
+]
+
+# Optional feature ticks — independent on/off switches that combine with ANY
+# board mode above. Their ids map to the emitted option keys below.
+const FEATURE_SPECS := [
         {"id": "preplaced", "icon": W.Icon.WALL, "name": "gmode_preplaced",
-                "desc": "gmode_preplaced_desc", "diff": "gmode_preplaced_diff",
-                "board_mode": "classic", "preplaced": true, "breaker": false},
+                "desc": "gmode_preplaced_desc"},
         {"id": "breaker", "icon": W.Icon.HAMMER, "name": "gmode_breaker",
-                "desc": "gmode_breaker_desc", "diff": "gmode_breaker_diff",
-                "board_mode": "classic", "preplaced": false, "breaker": true},
+                "desc": "gmode_breaker_desc"},
 ]
 
 var selected_mode := "classic"
+var preplaced_on := false  # feature tick: black system walls on start
+var breaker_on := false    # feature tick: Wall Breaker hammer per player
 var opponent := "ai"        # "ai" / "local"
 var difficulty := "medium"  # "easy" / "medium" (shown as Normal) / "hard"
 
-var _cards := {}
+var _cards := {}            # board mode id -> PanelContainer
+var _toggle_cards := {}     # feature id -> PanelContainer
 var _chip_ai: Button
 var _chip_local: Button
 var _diff_chips := {}       # difficulty -> Button
@@ -93,7 +103,7 @@ func _build() -> void:
         title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         head.add_child(title)
 
-        # ---- scrollable content (cards + options)
+        # ---- scrollable content (cards + ticks + options)
         var scroll := ScrollContainer.new()
         scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
         scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -104,11 +114,23 @@ func _build() -> void:
         content.add_theme_constant_override("separation", 10)
         scroll.add_child(content)
 
-        # ---- the five mode cards
+        # ---- the three board-mode cards (one of three)
+        content.add_child(W.label(_loc("modes_board_title"), "Caption",
+                HORIZONTAL_ALIGNMENT_LEFT))
         for spec in MODE_SPECS:
                 content.add_child(_mode_card(spec))
                 _cards[str(spec["id"])] = content.get_child(content.get_child_count() - 1)
         _apply_card_selection()
+
+        content.add_child(W.spacer(true, 4))
+
+        # ---- the two feature ticks (independent, combinable with any mode)
+        content.add_child(W.label(_loc("modes_features_title"), "Caption",
+                HORIZONTAL_ALIGNMENT_LEFT))
+        for spec in FEATURE_SPECS:
+                content.add_child(_toggle_card(spec))
+                _toggle_cards[str(spec["id"])] = content.get_child(content.get_child_count() - 1)
+        _apply_feature_state()
 
         content.add_child(W.spacer(true, 4))
 
@@ -149,7 +171,8 @@ func _build() -> void:
                 diff_grid.add_child(chip)
                 _diff_chips[str(spec[0])] = chip
 
-        # ---- seed input (relevant only for the Preplaced Walls mode)
+        # ---- seed input (relevant whenever the Preplaced tick is ON — any
+        # board mode; the generator is mode-aware and keeps both paths open)
         var seed_box := VBoxContainer.new()
         seed_box.add_theme_constant_override("separation", 4)
         content.add_child(seed_box)
@@ -168,7 +191,7 @@ func _build() -> void:
         _seed_msg.add_theme_color_override("font_color", TB.COL_DANGER)
         seed_box.add_child(_seed_msg)
 
-        # ---- rules note for the special modes
+        # ---- rules note for the special board modes
         var note := W.label(_loc("gmode_corner_win") + " • " + _loc("gmode_center_win"), "Caption",
                 HORIZONTAL_ALIGNMENT_LEFT)
         note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -225,33 +248,145 @@ func _mode_card(spec: Dictionary) -> PanelContainer:
         return panel
 
 
+func _toggle_card(spec: Dictionary) -> PanelContainer:
+        var panel := PanelContainer.new()
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation", 10)
+        panel.add_child(row)
+
+        var glyph := W.IconGlyph.new(spec["icon"], TB.COL_GOLD)
+        glyph.custom_minimum_size = Vector2(30, 30)
+        row.add_child(glyph)
+
+        var texts := VBoxContainer.new()
+        texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        texts.add_theme_constant_override("separation", 2)
+        row.add_child(texts)
+        var name_label := W.label(_loc(str(spec["name"])), "Subtitle", HORIZONTAL_ALIGNMENT_LEFT)
+        texts.add_child(name_label)
+        var desc := W.label(_loc(str(spec["desc"])), "Caption", HORIZONTAL_ALIGNMENT_LEFT)
+        desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        texts.add_child(desc)
+        var combines := W.label(_loc("modes_toggle_combines"), "Caption",
+                HORIZONTAL_ALIGNMENT_LEFT)
+        combines.add_theme_color_override("font_color", TB.COL_GOLD)
+        combines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        texts.add_child(combines)
+
+        var right := VBoxContainer.new()
+        right.alignment = BoxContainer.ALIGNMENT_CENTER
+        right.add_theme_constant_override("separation", 2)
+        row.add_child(right)
+        var check := CheckTick.new()
+        check.name = "FeatureCheck"
+        check.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        right.add_child(check)
+        var state_lbl := W.label("", "Caption")
+        state_lbl.name = "FeatureState"
+        right.add_child(state_lbl)
+
+        panel.set_meta("feature_id", str(spec["id"]))
+        panel.gui_input.connect(func(event: InputEvent) -> void:
+                if event is InputEventMouseButton and event.pressed \
+                                and event.button_index == MOUSE_BUTTON_LEFT:
+                        _flip_feature(str(panel.get_meta("feature_id")))
+                        AudioManager.play("select"))
+        panel.mouse_filter = Control.MOUSE_FILTER_STOP
+        return panel
+
+
+## Vector-drawn on/off checkbox (the "تیک خاموش روشن" of the directive): an
+## empty rounded square when OFF, a filled accent square with a white tick
+## when ON. Pure _draw() — no binary assets, consistent with the theme.
+class CheckTick:
+        extends Control
+
+        var checked := false:
+                set(value):
+                        checked = value
+                        queue_redraw()
+
+        func _init() -> void:
+                custom_minimum_size = Vector2(30, 30)
+                mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+        func _draw() -> void:
+                var u: float = minf(size.x, size.y)
+                var c := Vector2(size.x, size.y) * 0.5
+                var top_left := c - Vector2(u, u) * 0.5
+                if checked:
+                        draw_rect(Rect2(top_left, Vector2(u, u)), TB.COL_PRIMARY)
+                        draw_polyline(PackedVector2Array([
+                                top_left + Vector2(u * 0.24, u * 0.52),
+                                top_left + Vector2(u * 0.42, u * 0.70),
+                                top_left + Vector2(u * 0.78, u * 0.30),
+                        ]), Color.WHITE, maxf(2.0, u * 0.12), true)
+                else:
+                        draw_rect(Rect2(top_left, Vector2(u, u)), Color(1, 1, 1, 0.10))
+                        draw_rect(Rect2(top_left, Vector2(u, u)), Color(1, 1, 1, 0.45), false, 2.0)
+
+
+func _flip_feature(fid: String) -> void:
+        if fid == "preplaced":
+                preplaced_on = not preplaced_on
+        elif fid == "breaker":
+                breaker_on = not breaker_on
+        _apply_feature_state()
+        _refresh_chips()
+
+
+func _feature_on(fid: String) -> bool:
+        return preplaced_on if fid == "preplaced" else breaker_on
+
+
 func _apply_card_selection() -> void:
         for mode_id in _cards.keys():
                 var panel: PanelContainer = _cards[mode_id]
                 var selected: bool = mode_id == selected_mode
-                var sb := StyleBoxFlat.new()
-                sb.bg_color = TB.COL_CARD
-                sb.set_corner_radius_all(TB.RADIUS_LG)
-                sb.content_margin_left = 16
-                sb.content_margin_right = 16
-                sb.content_margin_top = 12
-                sb.content_margin_bottom = 12
-                if selected:
-                        sb.set_border_width_all(2)
-                        sb.border_color = TB.COL_PRIMARY
-                        sb.shadow_color = Color(TB.COL_PRIMARY.r, TB.COL_PRIMARY.g, TB.COL_PRIMARY.b, 0.4)
-                        sb.shadow_size = 12
-                else:
-                        sb.set_border_width_all(1)
-                        sb.border_color = Color(1, 1, 1, 0.10)
-                        sb.shadow_color = Color(0, 0, 0, 0.3)
-                        sb.shadow_size = 6
-                panel.add_theme_stylebox_override("panel", sb)
+                panel.add_theme_stylebox_override("panel", _card_style(selected))
                 var state_lbl: Label = panel.find_child("CardState", true, false)
                 if state_lbl != null:
                         state_lbl.text = _loc("card_selected") if selected else ""
                         if selected:
                                 state_lbl.add_theme_color_override("font_color", TB.COL_PRIMARY)
+
+
+func _apply_feature_state() -> void:
+        for fid in _toggle_cards.keys():
+                var panel: PanelContainer = _toggle_cards[fid]
+                var on: bool = _feature_on(fid)
+                panel.add_theme_stylebox_override("panel", _card_style(on))
+                var check: Node = panel.find_child("FeatureCheck", true, false)
+                if check != null:
+                        check.set("checked", on)
+                var state_lbl: Label = panel.find_child("FeatureState", true, false)
+                if state_lbl != null:
+                        state_lbl.text = _loc("toggle_on") if on else _loc("toggle_off")
+                        state_lbl.add_theme_color_override("font_color",
+                                TB.COL_PRIMARY if on else Color(1, 1, 1, 0.5))
+
+
+## Shared card style: glowing accent border for the active state (selected
+## board mode OR turned-on feature tick), subtle border otherwise.
+func _card_style(active: bool) -> StyleBoxFlat:
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = TB.COL_CARD
+        sb.set_corner_radius_all(TB.RADIUS_LG)
+        sb.content_margin_left = 16
+        sb.content_margin_right = 16
+        sb.content_margin_top = 12
+        sb.content_margin_bottom = 12
+        if active:
+                sb.set_border_width_all(2)
+                sb.border_color = TB.COL_PRIMARY
+                sb.shadow_color = Color(TB.COL_PRIMARY.r, TB.COL_PRIMARY.g, TB.COL_PRIMARY.b, 0.4)
+                sb.shadow_size = 12
+        else:
+                sb.set_border_width_all(1)
+                sb.border_color = Color(1, 1, 1, 0.10)
+                sb.shadow_color = Color(0, 0, 0, 0.3)
+                sb.shadow_size = 6
+        return sb
 
 
 func _chip(text: String) -> Button:
@@ -271,12 +406,14 @@ func _refresh_chips() -> void:
         for diff_id in _diff_chips.keys():
                 var chip: Button = _diff_chips[diff_id]
                 chip.theme_type_variation = "ChipOn" if difficulty == diff_id else "ChipOff"
-        _seed_box.visible = selected_mode == "preplaced"
+        # Seed belongs to the Preplaced tick — visible in ANY board mode.
+        _seed_box.visible = preplaced_on
 
 
 ## Collect the match options; validate the seed and report problems inline.
 ## These options go straight into GameManager.start_match — the match runs
-## with the selected mode's REAL rules.
+## with the selected board mode's REAL rules plus every ticked feature
+## (preplaced walls / wall breaker) inside that mode.
 func _on_start_pressed() -> void:
         _seed_msg.text = ""
         var seed_text := ""
@@ -288,9 +425,11 @@ func _on_start_pressed() -> void:
                 return
         var spec := _current_spec()
         start_requested.emit({
-                "board_mode": str(spec.get("board_mode", "classic")),
-                "preplaced": bool(spec.get("preplaced", false)),
-                "wall_breaker": bool(spec.get("breaker", false)),
+                # The card id IS the board mode in the v0.6.1 layout
+                # (classic / corner / center); the two ticks ride on top of it.
+                "board_mode": str(spec.get("id", "classic")),
+                "preplaced": preplaced_on,
+                "wall_breaker": breaker_on,
                 "seed": int(seed_check.get("seed", 0)),
                 "opponent": opponent,
                 "difficulty": difficulty,
