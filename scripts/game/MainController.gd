@@ -688,17 +688,17 @@ func _mode_label() -> String:
         var mode_text := _loc("mode_ai")
         var base := "%s — %s" % [mode_text, _diff_label()]
         # Board-layout suffix so the player always sees the active game mode.
+        # v0.6.1: the two feature ticks (preplaced / breaker) combine with ANY
+        # board mode, so each enabled feature gets its own suffix chip.
         match GameManager.board_mode:
                 "corner":
                         base += " • " + _loc("gmode_corner")
                 "center":
                         base += " • " + _loc("gmode_center")
-                "classic":
-                        # Option modes live on classic rules but change the setup.
-                        if bool(GameManager.match_options.get("preplaced", false)):
-                                base += " • " + _loc("gmode_preplaced")
-                        elif bool(GameManager.match_options.get("wall_breaker", false)):
-                                base += " • " + _loc("gmode_breaker")
+        if bool(GameManager.match_options.get("preplaced", false)):
+                base += " • " + _loc("gmode_preplaced")
+        if bool(GameManager.match_options.get("wall_breaker", false)):
+                base += " • " + _loc("gmode_breaker")
         return base
 
 
