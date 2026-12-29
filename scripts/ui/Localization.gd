@@ -272,7 +272,7 @@ const STRINGS := {
 
         # --------------------------------------------- v0.5.0 — game modes
         "menu_game_modes": {"fa": "حالت‌های بازی", "en": "Game Modes"},
-        "menu_game_modes_sub": {"fa": "کلاسیک، گوشه، مرکزی و بیشتر", "en": "Classic, Corner, Center and more"},
+        "menu_game_modes_sub": {"fa": "سه حالت زمین + قابلیت‌های تیک‌خور", "en": "Three board modes + feature ticks"},
         "modes_title": {"fa": "انتخاب حالت بازی", "en": "Choose a Game Mode"},
         "modes_start": {"fa": "شروع بازی", "en": "Start Game"},
         # v0.6.0 — single Play entry + on-page opponent/difficulty
@@ -307,6 +307,13 @@ const STRINGS := {
         "opt_wall_breaker": {"fa": "Wall Breaker (فعال‌سازی چکش)", "en": "Wall Breaker (enable hammer)"},
         "opt_wall_breaker_sub": {"fa": "هر بازیکن یک چکش دارد؛ با آن یک خانه از دیوار حریف را می‌شکند", "en": "Each player gets one hammer; break one segment of a wall with it"},
         "seed_label_fmt": {"fa": "Seed: %s", "en": "Seed: %s"},
+
+        # v0.6.1 — independent feature ticks combinable with every board mode
+        "modes_board_title": {"fa": "حالت زمین (یکی از سه حالت)", "en": "Board Mode (pick one of three)"},
+        "modes_features_title": {"fa": "قابلیت‌های اختیاری (تیک خاموش/روشن)", "en": "Optional Features (on/off ticks)"},
+        "modes_toggle_combines": {"fa": "در هر سه حالت زمین قابل اجراست", "en": "Runs with any of the three board modes"},
+        "toggle_on": {"fa": "روشن", "en": "ON"},
+        "toggle_off": {"fa": "خاموش", "en": "OFF"},
 
         # ------------------------------------------ v0.5.0 — customization
         "menu_customize": {"fa": "شخصی‌سازی", "en": "Customization"},
@@ -345,8 +352,8 @@ const STRINGS := {
         },
         "howto_modes": {"fa": "حالت‌های بازی", "en": "Game Modes"},
         "howto_modes_text": {
-                "fa": "علاوه بر کلاسیک، دو حالت دیگر داریم: «حالت گوشه» (شروع از گوشه‌های پایین-چپ و بالا-راست و برد با رسیدن به گوشه مقابل) و «حالت مرکزی» (شروع از لبه چپ و راست و برد با اولین رسیدن به خانه مرکزی). در صفحه حالت‌های بازی می‌توانید دیوارهای پیش‌چیده سیاه را روشن کنید، با Seed عددی چیدمان تکرارشدنی بسازید و Wall Breaker را برای فعال شدن چکش روشن کنید. دیوارهای سیاه سیستم قابل شکستن نیستند و جزو ۱۰ دیوار بازیکنان حساب نمی‌شوند.",
-                "en": "Besides Classic there are two more layouts: Corner Mode (start at the bottom-left / top-right corners; win by reaching the opposite corner) and Center Mode (start on the left / right edges; win by being first to reach the center cell). In the Game Modes screen you can turn on black preplaced walls, enter a numeric Seed (1..5000) for a reproducible layout, and enable Wall Breaker to unlock the hammer. Black system walls can never be broken and never count against any player's 10 walls."
+                "fa": "سه حالت زمین داریم: «کلاسیک» (شروع از وسط و رسیدن به ردیف مقابل)، «حالت گوشه» (شروع از گوشه‌های پایین-چپ و بالا-راست و برد با رسیدن به گوشه مقابل) و «حالت مرکزی» (شروع از لبه چپ و راست و برد با اولین رسیدن به خانه مرکزی). ابتدا یکی از این سه حالت را انتخاب می‌کنید. سپس دو قابلیت اختیاری به‌شکل تیک خاموش/روشن در اختیار دارید که با هر کدام از سه حالت ترکیب می‌شوند: تیک «دیوارهای پیش‌چیده سیاه» و تیک «دیوارشکن» برای فعال شدن چکش. مثلاً اگر تیک دیوارشکن روشن باشد و حالت گوشه یا مرکزی را انتخاب کنید، مسابقه در همان حالت با چکش اجرا می‌شود. با روشن کردن تیک دیوارهای پیش‌چیده می‌توانید Seed عددی (۱..۵۰۰۰) برای چیدمان تکرارشدنی بدهید. دیوارهای سیاه سیستم قابل شکستن نیستند و جزو ۱۰ دیوار بازیکنان حساب نمی‌شوند.",
+                "en": "There are three board modes: Classic (center start, reach the opposite row), Corner Mode (start at the bottom-left / top-right corners; win by reaching the opposite corner) and Center Mode (start on the left / right edges; win by being first to reach the center cell). First pick ONE of the three. Then two optional features are available as on/off ticks that combine with any of the three: the black Preplaced Walls tick and the Wall Breaker tick that unlocks the hammer. For example, with the Wall Breaker tick on and Corner or Center selected, the match runs inside that mode WITH the hammer. Turning the Preplaced tick on also reveals the numeric Seed field (1..5000) for a reproducible layout. Black system walls can never be broken and never count against any player's 10 walls."
         },
         "howto_customize": {"fa": "شخصی‌سازی", "en": "Customization"},
         "howto_customize_text": {
