@@ -81,7 +81,7 @@ func _run_game_simulation() -> void:
 	_check(int(state.winner) in [1, 2], "winner is a valid player: %d" % int(state.winner))
 	_check(wall_count <= 20, "wall count never exceeded 20")
 	print("  info: game finished in %d actions, %d walls placed, winner=P%d"
-				% [actions, wall_count, int(state.winner)])
+			% [actions, wall_count, int(state.winner)])
 	_check(actions < 400, "game terminated well before the action cap")
 
 
@@ -109,7 +109,7 @@ func _run_save_roundtrip() -> void:
 	_check(not loaded.is_empty(), "load_game returned a state")
 	_check(loaded.pawns[1] == Vector2i(4, 7), "P1 position survived round-trip")
 	_check(loaded.walls.size() == 1 and loaded.walls[0].pos == Vector2i(2, 3)
-				and loaded.walls[0].o == "V", "wall data survived round-trip")
+			and loaded.walls[0].o == "V", "wall data survived round-trip")
 	_check(int(loaded.turn) == int(state.turn) and int(loaded.winner) == 0, "turn/winner survived")
 	_check(int(loaded.walls_left[1]) == 10 and int(loaded.walls_left[2]) == 9, "wall counts survived")
 	sm.clear_save()
